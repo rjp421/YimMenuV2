@@ -302,9 +302,12 @@ namespace YimMenu::Hooks
 
 						if (Self::GetVehicle() && Self::GetVehicle().HasControl() && Self::GetVehicle().GetNetworkObjectId() == id)
 						{
+							// no points for the player who owned it before we took control (see ObjectSync)
+							bool previous_owner = SyncProtections::IsPreviousOwner(player, id);
 							if (player)
-								LOGF(WARNING, "Blocked vehicle deletion from {}", player.GetName());
-							Detections::Add(player, DetectionLevel::Weak, "taking over our vehicle");
+								LOGF(WARNING, "Blocked vehicle deletion from {}{}", player.GetName(), previous_owner ? ": they owned our vehicle before we took control (no points)" : "");
+							if (!previous_owner)
+								Detections::Add(player, DetectionLevel::Weak, "taking over our vehicle");
 							reject = true;
 						}
 
