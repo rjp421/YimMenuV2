@@ -290,6 +290,39 @@ namespace YimMenu
 		}
 	}
 
+	// two menus fighting over script host can change it several times a second: the netlog keeps every change, the log keeps the first
+	// few of each minute and then a count
+	static std::chrono::steady_clock::time_point g_FreemodeHostLinesStart{};
+	static int g_FreemodeHostLines = 0;
+	static int g_FreemodeHostLinesLeftOut = 0;
+
+	static void LogFreemodeHostChange(int from, int to, int players)
+	{
+		auto now = std::chrono::steady_clock::now();
+		if (now - g_FreemodeHostLinesStart >= 60s)
+		{
+			g_FreemodeHostLinesStart = now;
+			g_FreemodeHostLines = 0;
+		}
+		if (++g_FreemodeHostLines > 5)
+		{
+			g_FreemodeHostLinesLeftOut++;
+			return;
+		}
+		LOGF(INFO, "Session state: freemode script host {} -> {} ({} players)", PlayerName(from), PlayerName(to), players);
+	}
+
+	static void FlushFreemodeHostLines(int host, int players)
+	{
+		auto now = std::chrono::steady_clock::now();
+		if (g_FreemodeHostLinesLeftOut == 0 || now - g_FreemodeHostLinesStart < 60s)
+			return;
+		LOGF(INFO, "Session state: freemode script host changed {} more times in the last minute (now {}, {} players)", g_FreemodeHostLinesLeftOut, PlayerName(host), players);
+		g_FreemodeHostLinesLeftOut = 0;
+		g_FreemodeHostLinesStart = now;
+		g_FreemodeHostLines = 0;
+	}
+
 	static void CheckSessionState()
 	{
 		using State = NetRecorder::SessionState;
@@ -307,6 +340,8 @@ namespace YimMenu
 		    bd && self >= 0 && self < 32 ? static_cast<int>(bd->Entries[self].SimpleInteriorData.Index) : -1,
 		    ped ? INTERIOR::GET_INTERIOR_FROM_ENTITY(ped.GetHandle()) : 0,
 		};
+
+		FlushFreemodeHostLines(now[4], now[5]);
 
 		if (int host = now[0] ? now[4] : -1; g_FreemodeHost.exchange(host) != host)
 			g_FreemodeHostChangedAt = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -343,7 +378,7 @@ namespace YimMenu
 			case State::Host: LOGF(INFO, "Session state: we are host {} ({} players)", now[i], now[5]); break;
 			case State::InTransition: LOGF(INFO, "Session state: in transition {} ({} players)", now[i], now[5]); break;
 			case State::SessionHost: LOGF(INFO, "Session state: session host {} -> {} ({} players)", PlayerName(last[i]), PlayerName(now[i]), now[5]); break;
-			case State::FreemodeHost: LOGF(INFO, "Session state: freemode script host {} -> {} ({} players)", PlayerName(last[i]), PlayerName(now[i]), now[5]); break;
+			case State::FreemodeHost: LogFreemodeHostChange(last[i], now[i], now[5]); break;
 			// to find what moves us out of an interior: the netlog has these too, next to what other players sent
 			case State::SimpleInterior: LOGF(INFO, "Session state: simple interior {} -> {}", last[i], now[i]); break;
 			case State::Interior: LOGF(INFO, "Session state: interior {} -> {}", last[i], now[i]); break;

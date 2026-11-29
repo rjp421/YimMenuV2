@@ -10,6 +10,8 @@
 #include "game/pointers/Pointers.hpp"
 #include "types/network/netObject.hpp"
 
+#include <array>
+#include <chrono>
 #include <deque>
 
 namespace YimMenu::Hooks
@@ -143,9 +145,27 @@ namespace YimMenu::Hooks
 		LOGF(WARNING, "Blocked clone sync for object {} from {}: type {}, but ours is type {} owned by {}", object_id, GetSenderName(sender), object_type, static_cast<int>(object->m_ObjectType), owner.IsValid() ? owner.GetName() : std::format("nobody in the session ({})", object->m_OwnerId));
 	}
 
+	// the previous owner of a vehicle we took keeps syncing it in bursts, so log each sender at most once per 10 seconds
+	static void LogPreviousOwner(const char* what, Player sender, std::uint16_t object_id)
+	{
+		static std::array<std::chrono::steady_clock::time_point, 256> last_logs{};
+		auto& last_log = last_logs[static_cast<std::uint8_t>(sender.GetId())];
+		auto now = std::chrono::steady_clock::now();
+		if (now - last_log < std::chrono::seconds(10))
+			return;
+		last_log = now;
+		LOGF(WARNING, "Blocked clone {} for object {} from {}: they owned our vehicle before we took control (no points)", what, object_id, GetSenderName(sender));
+	}
+
 	static void LogBlocked(const char* what, Player sender, std::uint16_t object_id, BlockReason reason, bool log = true)
 	{
 		NetRecorder::Record(sender, NetRecorder::Kind::Blocked, object_id, static_cast<std::uint32_t>(reason));
+		// still refused while we control the vehicle, but not an attack
+		if (reason == BlockReason::OwnVehicle && SyncProtections::IsPreviousOwner(sender, object_id))
+		{
+			LogPreviousOwner(what, sender, object_id);
+			return;
+		}
 		if (log)
 			LOGF(WARNING, "Blocked clone {} for object {} from {} (reason {})", what, object_id, GetSenderName(sender), static_cast<std::uint32_t>(reason));
 		// the weak and no-points ones (see AddDetection)
@@ -174,6 +194,7 @@ namespace YimMenu::Hooks
 		if (IsPedSpam(sender, object_type, object_id))
 			return;
 
+		SyncProtections::SetLastOwner(object_id, sender);
 		SyncProtections::SenderScope scope(sender);
 		BaseHook::Get<Network::HandleCloneCreate, DetourHook<decltype(&Network::HandleCloneCreate)>>()->Original()(mgr, source, target, object_type, object_id, object_flags, buffer, timestamp);
 	}
@@ -209,6 +230,7 @@ namespace YimMenu::Hooks
 			return ACK_FAIL;
 		}
 
+		SyncProtections::SetLastOwner(object_id, sender);
 		SyncProtections::SenderScope scope(sender);
 		return BaseHook::Get<Network::HandleCloneSync, DetourHook<decltype(&Network::HandleCloneSync)>>()->Original()(mgr, source, target, object_type, object_id, buffer, sequence, timestamp);
 	}
@@ -229,6 +251,7 @@ namespace YimMenu::Hooks
 			return;
 		}
 
+		SyncProtections::SetLastOwner(object_id, Player());
 		BaseHook::Get<Network::HandleCloneRemove, DetourHook<decltype(&Network::HandleCloneRemove)>>()->Original()(mgr, source, target, object_id, ownership_token);
 	}
 }

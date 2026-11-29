@@ -25,6 +25,7 @@
 #include "types/network/sync/nodes/player/CPlayerCreationDataNode.hpp"
 #include "types/network/sync/nodes/player/CPlayerGameStateDataNode.hpp"
 #include "types/network/sync/nodes/player/CPlayerGamerDataNode.hpp"
+#include <array>
 #include <set>
 #include "types/network/sync/nodes/player/CPlayerSectorPosNode.hpp"
 #include "types/network/sync/nodes/proximity_migrateable/CSectorDataNode.hpp"
@@ -771,5 +772,21 @@ namespace YimMenu
 		}
 
 		return false;
+	}
+
+	// object ids are 13 bits; RID 0 means unknown
+	static std::array<std::uint64_t, 8192> g_LastOwnerRid{};
+
+	void SyncProtections::SetLastOwner(std::uint16_t object_id, Player owner)
+	{
+		if (object_id < g_LastOwnerRid.size())
+			g_LastOwnerRid[object_id] = owner ? owner.GetRID() : 0;
+	}
+
+	bool SyncProtections::IsPreviousOwner(Player sender, std::uint16_t object_id)
+	{
+		if (!sender || object_id >= g_LastOwnerRid.size() || g_LastOwnerRid[object_id] == 0)
+			return false;
+		return g_LastOwnerRid[object_id] == sender.GetRID();
 	}
 }

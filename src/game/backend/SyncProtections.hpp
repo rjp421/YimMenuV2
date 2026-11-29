@@ -1,6 +1,8 @@
 #pragma once
 #include "game/gta/Player.hpp"
 
+#include <cstdint>
+
 namespace rage
 {
 	class netSyncTree;
@@ -31,5 +33,12 @@ namespace YimMenu
 
 		// the sender of the clone create/sync being handled on this thread (empty outside of one)
 		static Player GetCurrentSender();
+
+		// remembers who sent the last clone create or sync we accepted for an object (its owner as we last saw it); empty clears it
+		static void SetLastOwner(std::uint16_t object_id, Player owner);
+
+		// true if the sender owned the object before us. When we take control of someone's vehicle (getting in, towing it,
+		// requesting control), their game keeps syncing it for a while, which isn't an attack
+		static bool IsPreviousOwner(Player sender, std::uint16_t object_id);
 	};
 }
